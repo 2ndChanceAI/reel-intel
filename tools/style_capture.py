@@ -45,15 +45,10 @@ def read_urls():
             if l.strip() and not l.strip().startswith("#")]
 
 
-def download(url, wd, browser):
+def download(url, wd):
     cmd = [sys.executable, "-m", "yt_dlp", "--quiet", "--no-warnings",
            "--no-playlist", "-f", "bestvideo[height<=1080]/best",
            "-o", str(wd / "v.%(ext)s")]
-    _ck = HERE / "cookies.txt"
-    if _ck.exists():
-        cmd += ["--cookies", str(_ck)]
-    elif browser:
-        cmd += ["--cookies-from-browser", browser]
     subprocess.run(cmd + [url], check=True)
     vids = [p for p in wd.iterdir() if p.suffix.lower() in
             {".mp4", ".mkv", ".webm", ".mov"}]
@@ -82,10 +77,6 @@ def cut_times(video):
 
 
 def main():
-    browser = "chrome"
-    if "--browser" in sys.argv:
-        browser = sys.argv[sys.argv.index("--browser") + 1]
-        browser = None if browser.lower() == "none" else browser
 
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
         sys.exit("ffmpeg/ffprobe not on PATH. winget install Gyan.FFmpeg")
@@ -101,7 +92,7 @@ def main():
         print(f"\n[{i}/{len(urls)}] {url}", flush=True)
         try:
             with tempfile.TemporaryDirectory() as td:
-                video = download(url, Path(td), browser)
+                video = download(url, Path(td))
                 dur = duration(video)
                 if dur <= 0:
                     print("  couldn't read duration")

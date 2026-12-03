@@ -1,7 +1,7 @@
 """
 Read what's ON SCREEN in saved videos and image carousels. Runs locally.
 
-transcribe_v3.py hears a video. This one sees it. Use both: narration plus
+transcribe.py hears a video. This one sees it. Use both: narration plus
 on-screen text is the whole picture, and for screen recordings, slide decks
 and carousels the screen IS the content.
 
@@ -61,18 +61,19 @@ def existing_file(code):
     return None
 
 
-def fetch(url, workdir, browser):
+def fetch(url, workdir):
     """Return (video_path_or_None, image_paths, info)."""
-    base = [sys.executable, "-m", "yt_dlp", "--no-playlist", "--quiet",
-            "--no-warnings", "--write-info-json",
-            "-o", str(workdir / "%(id)s.%(ext)s")]
-    if browser:
-        base += ["--cookies-from-browser", browser]
+    base = [sys.executable, "-m", "yt_dlp", "--quiet", "--no-warnings",
+            "--write-info-json", "-o", str(workdir / "%(id)s.%(ext)s")]
 
     try:
-        subprocess.run(base + ["-f", "bestvideo[height<=1080]/best", url], check=True)
+        subprocess.run(base + ["--no-playlist", "-f",
+                               "bestvideo[height<=1080]/best", url], check=True)
     except subprocess.CalledProcessError:
-        subprocess.run(base + ["--skip-download", url], check=False)
+        # Image carousel: let yt-dlp walk every slide and keep going past the
+        # "no video formats" error on each, so the metadata still lands.
+        subprocess.run(base + ["--skip-download", "--ignore-errors",
+                               "--write-all-thumbnails", url], check=False)
 
     infos = sorted(workdir.glob("*.info.json"))
     if not infos:
@@ -96,7 +97,11 @@ def fetch(url, workdir, browser):
         if u and u.startswith("http"):
             urls.append(u)
 
-    paths = []
+    paths = [p for p in sorted(workdir.iterdir())
+             if p.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}]
+    if paths:
+        return None, paths, info
+
     req = urllib.request.Request(
         "", headers={"User-Agent": "Mozilla/5.0"})
     for i, u in enumerate(dict.fromkeys(urls)):
@@ -119,7 +124,7 @@ def scene_frames(video, workdir, every):
     def run(vf, pattern, cap):
         subprocess.run(
             ["ffmpeg", "-nostdin", "-loglevel", "error", "-i", str(video),
-             "-vf", vf, "-vsync", "vfr", "-frames:v", str(cap),
+             "-vf", vf, "-frames:v", str(cap),
              str(outdir / pattern)], check=False)
 
     if every:
@@ -159,7 +164,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--every", type=int, default=0,
                     help="sample every N seconds instead of on scene change")
-    ap.add_argument("--browser", default="chrome")
+    ap.add_argument("--keep", action="store_true",
+                    help="also save the frames to ../_frames/<id>/ so they can "
+                         "be looked at, for studying how something is shot")
     args = ap.parse_args()
 
     if not shutil.which("ffmpeg"):
@@ -168,13 +175,12 @@ def main():
     from rapidocr_onnxruntime import RapidOCR
 
     OUT.mkdir(parents=True, exist_ok=True)
-    browser = None if args.browser.lower() == "none" else args.browser
 
     todo = []
     for url in read_urls():
         code = shortcode(url)
         f = existing_file(code)
-        if f and MARKER in f.read_text(encoding="utf-8"):
+        if f and MARKER in f.read_text(encoding="utf-8") and not args.keep:
             continue
         todo.append((url, code, f))
 
@@ -191,7 +197,7 @@ def main():
         try:
             with tempfile.TemporaryDirectory() as td:
                 wd = Path(td)
-                video, images, info = fetch(url, wd, browser)
+                video, images, info = fetch(url, wd)
                 if video:
                     frames = scene_frames(video, wd, args.every)
                     kind = f"video, {len(frames)} frames"
@@ -201,6 +207,16 @@ def main():
                 if not frames:
                     print("  nothing to read")
                     continue
+                if args.keep:
+                    keep_dir = HERE.parent / "_frames" / code
+                    keep_dir.mkdir(parents=True, exist_ok=True)
+                    # Spread the saved frames across the whole clip rather than
+                    # taking the first few, so the pacing is visible.
+                    step = max(1, len(frames) // 8)
+                    for n, fr in enumerate(frames[::step][:8]):
+                        shutil.copy(fr, keep_dir / f"{n:02d}_{fr.name}")
+                    print(f"  kept {min(8, len(frames[::step]))} frames in "
+                          f"{keep_dir}")
                 print(f"  {kind}, reading...", flush=True)
                 lines = ocr_frames(frames, engine)
         except subprocess.CalledProcessError:
@@ -219,9 +235,12 @@ def main():
                  + "\n".join(f"- {l}" for l in lines) + "\n")
 
         if target:
-            with target.open("a", encoding="utf-8") as fh:
-                fh.write(block)
-            name = target.name
+            if MARKER in target.read_text(encoding="utf-8"):
+                name = target.name + " (text already there, frames only)"
+            else:
+                with target.open("a", encoding="utf-8") as fh:
+                    fh.write(block)
+                name = target.name
         else:
             uploader = info.get("uploader") or "unknown"
             stamp = info.get("upload_date") or date.today().strftime("%Y%m%d")

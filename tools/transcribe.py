@@ -1,19 +1,23 @@
 """
 Transcribe saved Instagram reels locally. Nothing leaves this machine.
 
-Reads urls.txt, downloads each reel's audio with yt-dlp, transcribes it with
-faster-whisper, and writes one markdown file per reel into ../01-transcripts.
+Reads urls.txt, downloads each reel's audio with yt-dlp, decodes it with
+ffmpeg, transcribes it with faster-whisper, and writes one markdown file per
+reel into ../01-transcripts.
 
-Already-transcribed URLs are skipped, so you can keep adding to urls.txt and
-re-run this.
+Audio is decoded by ffmpeg straight into memory, so the `av` library is never
+used. That avoids the version mismatch between faster-whisper and av 19+.
 
-    python transcribe.py
-    python transcribe.py --model small.en
+Already-transcribed URLs are skipped, so keep adding to urls.txt and re-run.
+
+    py -V:3.12 transcribe.py
+    py -V:3.12 transcribe.py --model base.en
 """
 
 import argparse
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -46,8 +50,8 @@ def read_urls():
     return out
 
 
-def fetch(url, workdir, browser):
-    """Download audio and metadata. Returns (audio_path, info_dict)."""
+def download(url, workdir):
+    """Fetch audio + metadata with yt-dlp. Returns (media_path, info_dict)."""
     cmd = [
         sys.executable, "-m", "yt_dlp",
         "-f", "bestaudio/best",
@@ -56,32 +60,56 @@ def fetch(url, workdir, browser):
         "--no-playlist",
         "--quiet", "--no-warnings",
     ]
-    if browser:
-        cmd += ["--cookies-from-browser", browser]
     cmd.append(url)
-    subprocess.run(cmd, check=True)
+    try:
+        subprocess.run(cmd, check=True)
+    except subprocess.CalledProcessError:
+        # Image carousels have no audio stream. Grab the caption anyway.
+        meta = [c for c in cmd if c != "-f" and c != "bestaudio/best"]
+        meta.insert(meta.index(url), "--skip-download")
+        subprocess.run(meta, check=False)
+        info_files = list(workdir.glob("*.info.json"))
+        if not info_files:
+            raise
+        info = json.loads(info_files[0].read_text(encoding="utf-8"))
+        return None, info
 
     info_files = list(workdir.glob("*.info.json"))
     info = json.loads(info_files[0].read_text(encoding="utf-8")) if info_files else {}
     media = [p for p in workdir.iterdir() if not p.name.endswith(".info.json")]
     if not media:
-        raise RuntimeError("yt-dlp downloaded no audio")
+        return None, info
     return media[0], info
+
+
+def decode(path):
+    """ffmpeg -> 16kHz mono float32 numpy array. Keeps `av` out of the way."""
+    import numpy as np
+    raw = subprocess.run(
+        ["ffmpeg", "-nostdin", "-threads", "0", "-i", str(path),
+         "-f", "s16le", "-ac", "1", "-acodec", "pcm_s16le", "-ar", "16000", "-"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True,
+    ).stdout
+    return np.frombuffer(raw, np.int16).astype(np.float32) / 32768.0
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default="small.en",
-                    help="faster-whisper model: tiny.en, base.en, small.en, medium.en")
-    ap.add_argument("--browser", default="chrome",
-                    help="browser to read Instagram cookies from, or 'none'")
+                    help="tiny.en, base.en, small.en, medium.en")
     args = ap.parse_args()
+
+    if not shutil.which("ffmpeg"):
+        sys.exit(
+            "ffmpeg not found on PATH.\n"
+            "Install it with:  winget install Gyan.FFmpeg\n"
+            "then open a NEW terminal and run this again."
+        )
 
     from faster_whisper import WhisperModel
 
     OUT.mkdir(parents=True, exist_ok=True)
     urls = read_urls()
-    browser = None if args.browser.lower() == "none" else args.browser
 
     done = {p.stem.split("_")[-1] for p in OUT.glob("*.md")}
     todo = [u for u in urls if shortcode(u) not in done]
@@ -89,26 +117,37 @@ def main():
     if not todo:
         return
 
-    print(f"loading model {args.model} (first run downloads it)")
+    print(f"loading model {args.model}")
     model = WhisperModel(args.model, device="cpu", compute_type="int8")
 
+    ok = 0
     for i, url in enumerate(todo, 1):
         code = shortcode(url)
-        print(f"\n[{i}/{len(todo)}] {url}")
+        print(f"\n[{i}/{len(todo)}] {url}", flush=True)
         try:
             with tempfile.TemporaryDirectory() as td:
-                audio, info = fetch(url, Path(td), browser)
-                segments, _ = model.transcribe(str(audio), vad_filter=True)
-                text = " ".join(s.text.strip() for s in segments).strip()
-        except subprocess.CalledProcessError:
-            print("  yt-dlp failed. Private, deleted, or cookies not working.")
+                media, info = download(url, Path(td))
+                if media is None:
+                    text = ""
+                    carousel = True
+                else:
+                    carousel = False
+                    audio = decode(media)
+                    segments, _ = model.transcribe(audio, vad_filter=True)
+                    text = " ".join(s.text.strip() for s in segments).strip()
+        except subprocess.CalledProcessError as e:
+            which = "yt-dlp" if "yt_dlp" in " ".join(map(str, e.cmd)) else "ffmpeg"
+            print(f"  {which} failed. If yt-dlp: close Chrome, check you're "
+                  f"signed in to Instagram there.")
             continue
         except Exception as e:
-            print(f"  skipped: {e}")
+            print(f"  skipped: {type(e).__name__}: {e}")
             continue
 
         if not text:
-            text = "(no speech detected)"
+            text = ("(image carousel, no audio. The content is in the slides "
+                    "and the caption below.)" if carousel else
+                    "(no speech detected, probably music or on-screen text only)")
 
         uploader = info.get("uploader") or info.get("channel") or "unknown"
         caption = (info.get("description") or "").strip()
@@ -123,9 +162,10 @@ def main():
             f"## Transcript\n\n{text}\n"
         )
         (OUT / name).write_text(body, encoding="utf-8")
+        ok += 1
         print(f"  wrote {name}  ({len(text.split())} words)")
 
-    print(f"\nTranscripts are in {OUT}")
+    print(f"\n{ok} of {len(todo)} transcribed. Files in {OUT}")
 
 
 if __name__ == "__main__":

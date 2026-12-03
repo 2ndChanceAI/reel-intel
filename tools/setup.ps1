@@ -27,7 +27,5 @@ python -m pip install --upgrade pip
 python -m pip install --upgrade yt-dlp faster-whisper
 
 Write-Host "`nSetup done." -ForegroundColor Green
-Write-Host "Next: close Chrome completely, then run:" -ForegroundColor Cyan
+Write-Host "Next, run:" -ForegroundColor Cyan
 Write-Host "    python transcribe.py" -ForegroundColor White
-Write-Host ""
-Write-Host "Chrome must be closed. Windows locks the cookie file while it's open." -ForegroundColor Yellow
