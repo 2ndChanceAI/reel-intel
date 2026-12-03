@@ -1,24 +1,27 @@
 # reel-intel
 
-A local research pipeline I built to turn saved Instagram reels into notes I can use. Audio, video and text stay on my own computer: no transcript website, no uploads, no API keys.
+A research and analysis tool I built for two jobs:
 
-I save reels as I scroll (my thumb is the filter). These scripts then:
+- **Studying working models:** breaking down what makes short-form content work (how it opens, how it is paced and cut, where captions sit, how the message is delivered), so I can apply those patterns to my own programs and content.
+- **Researching topics:** collecting what practitioners are saying about credit, financial literacy, entrepreneurship and AI, then checking it against real sources before anything reaches a curriculum.
 
-1. **Transcribe** each reel with yt-dlp, ffmpeg and faster-whisper, writing one markdown file per reel with the caption and spoken words side by side (`tools/transcribe_v3.py`).
-2. **Read on-screen text** by pulling frames and running OCR, for reels that are captions with no speech (`tools/frames_ocr3.py`).
-3. **Study how a video is shot**: first frame, a 12-frame contact sheet, and the numbers (cut count, average shot length, cuts in the first 3 seconds) (`tools/style_capture.py`).
+Everything runs on my own computer: no outside service, no uploads, no API keys. The scripts:
 
-Transcripts are then filed into topic folders, and anything headed for a curriculum is fact-checked first. See [SYSTEM.md](SYSTEM.md) for the folder rules.
+1. **Transcribe** a video so its message can be analyzed and searched (`tools/transcribe_v3.py`).
+2. **Read on-screen text** by pulling frames and running OCR (`tools/frames_ocr3.py`).
+3. **Measure style**: first frame, a 12-frame contact sheet, cut count, average shot length and cuts in the first 3 seconds (`tools/style_capture.py`).
+
+Findings are filed by topic, and nothing goes into course material without a verified source next to it. See [SYSTEM.md](SYSTEM.md) for the rules.
 
 ## Why
 
-I build curriculum and content for reentry and economic empowerment programs (financial literacy, credit, entrepreneurship). Short videos are where a lot of practical advice lives, but it disappears in a saved folder. This turns it into searchable, sourced notes, and the hard gate in SYSTEM.md keeps unverified money advice out of course material.
+I build curriculum and content for reentry and economic empowerment programs (financial literacy, credit, entrepreneurship). This tool turns scattered examples into analysis I can act on: what formats work and why, and which claims hold up once checked.
 
 ## Privacy
 
 - Everything runs locally; nothing is sent to a transcription service.
 - `make_cookies.py` copies only Instagram cookies (no other sites) into `cookies.txt`, which is git-ignored and never leaves the machine.
-- My saved URLs, transcripts and frames are not in this repo, since they are other creators' content.
+- The repo holds only the analysis tools. No collected media, links or transcripts are included.
 
 ## Setup
 
