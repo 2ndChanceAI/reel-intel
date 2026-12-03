@@ -1,9 +1,10 @@
 # reel-intel
 
-A research and analysis tool I built for two jobs:
+A research and analysis tool I built for three jobs:
 
 - **Studying working models:** breaking down what makes short-form content work (how it opens, how it is paced and cut, where captions sit, how the message is delivered), so I can apply those patterns to my own programs and content.
-- **Researching topics:** collecting what practitioners are saying about credit, financial literacy, entrepreneurship and AI, then checking it against real sources before anything reaches a curriculum.
+- **Gathering insight from experts:** pulling what public leaders and domain experts I follow are saying about credit, financial literacy, entrepreneurship, AI and other topics, so their thinking is searchable and organized by topic.
+- **Researching topics:** checking those insights against real sources before anything reaches a curriculum.
 
 Everything runs on my own computer: no outside service, no uploads, no API keys. The scripts:
 
