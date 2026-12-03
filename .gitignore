@@ -1,6 +1,6 @@
-# Your Instagram login. Never commit.
-cookies.txt
+__pycache__/
 urls.txt
+cookies.txt
 01-transcripts/
 _frames/
 *.mp4
