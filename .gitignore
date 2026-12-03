@@ -1,0 +1,7 @@
+# Your Instagram login. Never commit.
+cookies.txt
+urls.txt
+01-transcripts/
+_frames/
+*.mp4
+*.m4a
